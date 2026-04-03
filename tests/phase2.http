@@ -1,0 +1,776 @@
+# ==============================================================
+# ARIR DEVELOPMENT — Phase 2 API Test Suite
+# VS Code REST Client  (Extension: humao.rest-client)
+#
+# HOW TO USE
+# ----------
+# 1. Open this file in VS Code
+# 2. Run [T01] first to get an applicant token
+# 3. Run [T02] to get a superadmin token
+# 4. Then run any test below — each one references
+#    the token captured from T01 or T02 automatically
+#
+# LIFECYCLE TESTS (T09–T20) are designed to run in ORDER.
+# T09 creates a fresh Draft app; T10–T20 use its ID.
+#
+# TEST ACCOUNTS
+# -------------
+#   superadmin  Admin@1234   R001 Super Admin
+#   admin1      Test@1234    R002 Admin
+#   receiver1   Test@1234    R003 Receiver
+#   approver1   Test@1234    R004 Approver
+#   applicant1  Test@1234    R005 Applicant
+# ==============================================================
+
+@baseUrl = http://localhost:3000/api/v1
+
+
+# ==============================================================
+# SECTION A — AUTHENTICATION
+# ==============================================================
+
+### [T01] Sign In as applicant1 (R005)
+# @name signinApplicant
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "applicant1",
+  "password": "Test@1234"
+}
+
+###
+
+### [T02] Sign In as superadmin (R001)
+# @name signinAdmin
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "superadmin",
+  "password": "Admin@1234"
+}
+
+###
+
+### [T03] Sign In as receiver1 (R003)
+# @name signinReceiver
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "receiver1",
+  "password": "Test@1234"
+}
+
+###
+
+### [T04] Sign In as approver1 (R004)
+# @name signinApprover
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "approver1",
+  "password": "Test@1234"
+}
+
+###
+
+### [T05] Sign In as admin1 (R002)
+# @name signinAdminRole
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "admin1",
+  "password": "Test@1234"
+}
+
+
+# ==============================================================
+# SECTION B — REGISTRATION CHECK (S06)
+# Expected: all four behave as described in comments
+# ==============================================================
+
+###
+
+### [T06] Registration Check — email already exists  ✅ should FAIL (success:false)
+# Expected: { "success": false, "message": "An account with this email already exists" }
+POST {{baseUrl}}/registration/check
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "email": "applicant1@test.local"
+}
+
+###
+
+### [T07] Registration Check — new email available  ✅ should PASS (success:true)
+# Expected: { "success": true, "message": "Email is available" }
+POST {{baseUrl}}/registration/check
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "email": "brandnew@nowhere.local"
+}
+
+###
+
+### [T08] Registration Check — forgot-password mode, email EXISTS  ✅ should PASS
+# Expected: { "success": true, "message": "Account found" }
+POST {{baseUrl}}/registration/check
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "email": "applicant1@test.local",
+  "expect_exists": true
+}
+
+###
+
+### [T09] Registration Check — forgot-password mode, email NOT found  ✅ should FAIL
+# Expected: { "success": false, "message": "No account found with this email address" }
+POST {{baseUrl}}/registration/check
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "email": "ghost@nowhere.local",
+  "expect_exists": true
+}
+
+
+# ==============================================================
+# SECTION C — APPLICATION LIST & ROLE ISOLATION (S07/S08)
+# ==============================================================
+
+###
+
+### [T10] List Applications — applicant sees ONLY their own apps
+# Expected: success:true, applications array, pagination object
+GET {{baseUrl}}/applications?page=1&limit=10
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+###
+
+### [T11] List Applications — superadmin sees ALL apps (role isolation check)
+# Expected: total should be >= what applicant sees (same or more)
+GET {{baseUrl}}/applications?page=1&limit=20
+Authorization: Bearer {{signinAdmin.response.body.data.access_token}}
+
+###
+
+### [T12] List Applications — filtered by status
+# Change SUBMITTED to any valid status: Draft, Submitted, Withdrawn, REVIEW, etc.
+GET {{baseUrl}}/applications?page=1&limit=10&status=REVIEW
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+
+# ==============================================================
+# SECTION D — FULL LIFECYCLE (S07)
+# Run T13 → T20 in order. T13 creates a fresh draft.
+# ==============================================================
+
+###
+
+### [T13] Create New Draft Application  ✅ should return id + status:"Draft"
+# @name createApp
+POST {{baseUrl}}/applications
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "productName": "REST Client Test Product",
+  "productBrandModelNo": "RC-2026",
+  "productCountryOfOrigin": "Bangladesh",
+  "hsCode": "8471.30",
+  "importExport": "import",
+  "applicantType": "individual",
+  "contactPersonName": "Test Applicant",
+  "designation": "Manager",
+  "mobile": "01712345678"
+}
+
+###
+
+### [T14] Get Application Detail  ✅ should return full app object with history array
+# Uses the ID from T13
+GET {{baseUrl}}/applications/{{createApp.response.body.data.id}}
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+###
+
+### [T15] Update Draft (PATCH)  ✅ should return "Application updated"
+# Expected: { "success": true, "message": "Application updated" }
+PATCH {{baseUrl}}/applications/{{createApp.response.body.data.id}}
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "productName": "REST Client Test Product — Updated",
+  "productBrandModelNo": "RC-2026-v2"
+}
+
+###
+
+### [T16] Submit Application  ✅ should succeed — Draft → Submitted
+# Expected: { "success": true, "message": "Application submitted successfully" }
+POST {{baseUrl}}/applications/{{createApp.response.body.data.id}}/submit
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+###
+
+### [T17] Submit Guard — re-submit already Submitted app  ✅ should FAIL
+# Expected: { "success": false, "message": "Only Draft applications can be submitted" }
+POST {{baseUrl}}/applications/{{createApp.response.body.data.id}}/submit
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+###
+
+### [T18] Withdraw Application  ✅ should succeed — Submitted → Withdrawn
+# Expected: { "success": true, "message": "Application withdrawn" }
+POST {{baseUrl}}/applications/{{createApp.response.body.data.id}}/withdraw
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+###
+
+### [T19] Withdraw Guard — re-withdraw already Withdrawn app  ✅ should FAIL
+# Expected: { "success": false, "message": "Cannot withdraw application with status: Withdrawn" }
+POST {{baseUrl}}/applications/{{createApp.response.body.data.id}}/withdraw
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+
+# ==============================================================
+# SECTION E — RESUBMIT (S09)
+# Requires an app in DOCUMENT_REQUIRED status.
+# Run the npm script first to set status:
+#   DATABASE_URL="postgresql://arir_user:arir_pass@localhost:5432/arir_development" \
+#   npx tsx scripts/set-test-statuses.ts
+# Then copy a DOCUMENT_REQUIRED app ID from T10/T11 results
+# and paste it below as @docReqId
+# ==============================================================
+
+###
+
+# Paste a DOCUMENT_REQUIRED app ID here (from T10 or T11 list results):
+@docReqId = 03871582-01e4-4f21-821a-ae097756cbf8
+
+### [T20] Resubmit Documents  ✅ should succeed — DOCUMENT_REQUIRED → RECEIVED_DOCUMENTS
+# Expected: { "success": true, "message": "Documents resubmitted successfully" }
+POST {{baseUrl}}/applications/{{docReqId}}/resubmit
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+###
+
+### [T21] Resubmit Guard — wrong status  ✅ should FAIL
+# Expected: { "success": false, "message": "Resubmit is only allowed when status is DOCUMENT_REQUIRED..." }
+# (Run T20 first so status is now RECEIVED_DOCUMENTS)
+POST {{baseUrl}}/applications/{{docReqId}}/resubmit
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{}
+
+
+# ==============================================================
+# SECTION F — REVIEW REQUEST (S10)
+# Requires an app in APPROVED or REJECTED status.
+# Use set-test-statuses.ts to set a Draft app to REJECTED,
+# then paste its ID below as @reviewableId
+# ==============================================================
+
+###
+
+# Paste an APPROVED or REJECTED app ID here:
+@reviewableId = c8df32f4-25a0-44ee-9373-496c14e9dced
+
+### [T22] Review Request — cause too short  ✅ should FAIL (< 20 chars)
+# Expected: { "success": false, "message": "Please provide a detailed reason (at least 20 characters)" }
+POST {{baseUrl}}/applications/{{reviewableId}}/review
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "cause": "Too short"
+}
+
+###
+
+### [T23] Review Request — valid cause  ✅ should succeed — APPROVED/REJECTED → REVIEW
+# Expected: { "success": true, "message": "Review request submitted successfully" }
+POST {{baseUrl}}/applications/{{reviewableId}}/review
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "cause": "I believe the HS classification is incorrect because the product specifications clearly match subheading 8471.30 under the harmonized system."
+}
+
+###
+
+### [T24] Review Status Guard — wrong status  ✅ should FAIL
+# Expected: { "success": false, "message": "Review can only be requested for Approved or Rejected applications. Current: REVIEW" }
+# (Run T23 first so status is now REVIEW)
+POST {{baseUrl}}/applications/{{reviewableId}}/review
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+{
+  "cause": "This should fail because status is already REVIEW after T23 ran."
+}
+
+
+# ==============================================================
+# SECTION G — EXISTING APP REFERENCES
+# These IDs exist in the DB from previous test runs.
+# Useful for quick detail checks without running a lifecycle.
+# ==============================================================
+
+###
+
+### [T25] Get detail — Withdrawn app
+GET {{baseUrl}}/applications/d7b240ca-8b97-49ac-951e-ebac57a9b496
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+###
+
+### [T26] Get detail — RECEIVED_DOCUMENTS app
+GET {{baseUrl}}/applications/03871582-01e4-4f21-821a-ae097756cbf8
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+###
+
+### [T27] Get detail — REVIEW app
+GET {{baseUrl}}/applications/c8df32f4-25a0-44ee-9373-496c14e9dced
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+
+# ==============================================================
+# SECTION H — PHASE 3: RECEIVER ACTIONS (S11–S15)
+# Run T01 for applicant token and T03 for receiver token first.
+# Section D (T13–T16) creates a fresh app and submits it.
+# Then use that app ID in the receiver tests below.
+# ==============================================================
+
+###
+
+# Paste a SUBMITTED app ID here (from T13 lifecycle or T11 list):
+@submittedId = PASTE-SUBMITTED-APP-ID-HERE
+
+### [T28] Receiver Queue — New Submissions  ✅ should return Submitted apps
+GET {{baseUrl}}/receiver/queue?queue=new&page=1&limit=10
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T29] Receiver Queue — Received Applications
+GET {{baseUrl}}/receiver/queue?queue=received&page=1&limit=10
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T30] Receiver Queue — Search by product name
+GET {{baseUrl}}/receiver/queue?queue=all&search=Test&page=1&limit=10
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T31] Accept Application  ✅ should succeed — Submitted → ACCEPTED
+# Expected: { "success": true, "message": "Application accepted successfully" }
+POST {{baseUrl}}/applications/{{submittedId}}/accept
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T32] Accept Guard — re-accept already accepted app  ✅ should FAIL
+# Expected: { "success": false, "message": "Only Submitted applications can be accepted..." }
+POST {{baseUrl}}/applications/{{submittedId}}/accept
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T33] Request Documents  ✅ should succeed — ACCEPTED → DOCUMENT_REQUIRED
+# Expected: { "success": true, "message": "Document request sent to applicant" }
+POST {{baseUrl}}/applications/{{submittedId}}/request-documents
+Content-Type: application/json
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+{
+  "remarks": "Please provide the original purchase invoice and the product safety certificate."
+}
+
+###
+
+### [T34] Request Documents guard — short remarks  ✅ should FAIL
+# Expected: { "success": false, "message": "Please describe what documents are required..." }
+POST {{baseUrl}}/applications/{{submittedId}}/request-documents
+Content-Type: application/json
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+{
+  "remarks": "short"
+}
+
+###
+
+### [T35] Reject at Acceptance  ✅ should succeed — Submitted → REJECTED_A
+# (Use a different submitted app ID — T31 already moved submittedId to ACCEPTED)
+# Create another app via T13–T16 and paste its ID here:
+@submittedId2 = PASTE-SECOND-SUBMITTED-APP-ID-HERE
+POST {{baseUrl}}/applications/{{submittedId2}}/reject-submission
+Content-Type: application/json
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+{
+  "reason": "Application is incomplete — missing required product certification documents."
+}
+
+###
+
+### [T36] Send for Approval  ✅ ACCEPTED → FOR_APPROVAL
+# (submittedId is now DOCUMENT_REQUIRED after T33 — first run the resubmit as applicant:
+#  run T20 with submittedId as docReqId, then run this)
+POST {{baseUrl}}/applications/{{submittedId}}/send-for-approval
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T37] Send for Approval guard — wrong status  ✅ should FAIL
+# (Run T36 first so status is FOR_APPROVAL)
+POST {{baseUrl}}/applications/{{submittedId}}/send-for-approval
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T38] Activity Log — all receiver actions
+GET {{baseUrl}}/receiver/activity?page=1&limit=20
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T39] Activity Log — filtered to one application
+GET {{baseUrl}}/receiver/activity?applicationId={{submittedId}}&limit=20
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+
+
+# ═══════════════════════════════════════════════════════════
+# PHASE 4 — APPROVER CORE  (S16–S20)
+# T40–T55
+# Prerequisites:
+#   - Run T36 first (or POST send-for-approval manually) to get
+#     an application in FOR_APPROVAL state.
+#   - Paste that application ID below.
+# ═══════════════════════════════════════════════════════════
+
+# Approver auth (already in T05)
+# @signinApprover → {{signinApprover.response.body.data.access_token}}
+
+@approvalId = PASTE-FOR-APPROVAL-APP-ID-HERE
+
+### [T40] Approver Queue — pending tab  ✅ FOR_APPROVAL + PENDING apps
+GET {{baseUrl}}/approver/queue?queue=pending&page=1&limit=10
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+###
+
+### [T41] Approver Queue — search  ✅ filter by product name
+GET {{baseUrl}}/approver/queue?queue=all&search=plastic&page=1&limit=10
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+###
+
+### [T42] Approver Queue — role guard  ✅ should FAIL (receiver role)
+GET {{baseUrl}}/approver/queue?queue=pending
+Authorization: Bearer {{signinReceiver.response.body.data.access_token}}
+
+###
+
+### [T43] Approve  ✅ FOR_APPROVAL → APPROVED + Ruling created
+POST {{baseUrl}}/applications/{{approvalId}}/approve
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "rulingNo": "RUL-2024-001",
+  "hsCode": "3923.10.00",
+  "decisionText": "The product falls under HS Code 3923.10.00 — articles for the conveyance of goods.",
+  "conditions": "No conditions."
+}
+
+###
+
+### [T44] Approve guard — duplicate ruling no  ✅ should FAIL
+POST {{baseUrl}}/applications/{{approvalId}}/approve
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "rulingNo": "RUL-2024-001"
+}
+
+###
+
+### [T45] Approve guard — missing rulingNo  ✅ should FAIL
+POST {{baseUrl}}/applications/{{approvalId}}/approve
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{}
+
+###
+
+### [T46] Reject  ✅ FOR_APPROVAL → REJECTED
+# (Need a fresh FOR_APPROVAL app — paste a different ID)
+@approvalId2 = PASTE-SECOND-FOR-APPROVAL-APP-ID-HERE
+POST {{baseUrl}}/applications/{{approvalId2}}/reject
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "cause": "Application rejected — the product description does not meet the criteria for advance ruling."
+}
+
+###
+
+### [T47] Reject guard — short cause  ✅ should FAIL
+POST {{baseUrl}}/applications/{{approvalId2}}/reject
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "cause": "Too short"
+}
+
+###
+
+### [T48] Pending — request additional documents  ✅ FOR_APPROVAL → PENDING
+# (Need a third FOR_APPROVAL app)
+@approvalId3 = PASTE-THIRD-FOR-APPROVAL-APP-ID-HERE
+POST {{baseUrl}}/applications/{{approvalId3}}/pending
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "remarks": "Please provide a valid Import Permit and product safety certificate."
+}
+
+###
+
+### [T49] Pending guard — short remarks  ✅ should FAIL
+POST {{baseUrl}}/applications/{{approvalId3}}/pending
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "remarks": "short"
+}
+
+###
+
+### [T50] Submit Pending Docs — applicant  ✅ PENDING → FOR_APPROVAL
+POST {{baseUrl}}/applications/{{approvalId3}}/submit-pending-documents
+Authorization: Bearer {{signinApplicant.response.body.data.access_token}}
+
+###
+
+### [T51] Submit Pending Docs guard — wrong role  ✅ should FAIL (approver cannot submit)
+POST {{baseUrl}}/applications/{{approvalId3}}/submit-pending-documents
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+###
+
+### [T52] Schedule Hearing  ✅ FOR_APPROVAL → HEARING
+# (Use approvalId3: it's back to FOR_APPROVAL after T50)
+POST {{baseUrl}}/applications/{{approvalId3}}/schedule-hearing
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "scheduledDate": "2025-03-15T10:00:00.000Z",
+  "venue": "ARIR Conference Room, 3rd Floor, NBR HQ",
+  "note": "Please bring all original documents for verification."
+}
+
+###
+
+### [T53] Schedule Hearing guard — missing venue  ✅ should FAIL
+POST {{baseUrl}}/applications/{{approvalId3}}/schedule-hearing
+Content-Type: application/json
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+{
+  "scheduledDate": "2025-03-15T10:00:00.000Z"
+}
+
+###
+
+### [T54] Complete Hearing  ✅ HEARING → HEARING (completed flag set)
+POST {{baseUrl}}/applications/{{approvalId3}}/complete-hearing
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+###
+
+### [T55] Approver Queue — approved tab  ✅ APPROVED + APPROVED_HEARING apps
+GET {{baseUrl}}/approver/queue?queue=approved&page=1&limit=10
+Authorization: Bearer {{signinApprover.response.body.data.access_token}}
+
+
+# ==============================================================
+# PHASE 7 — Files, PDF, Reports, Notifications, Email Templates
+# ==============================================================
+
+###
+
+### [T56] Sign In as superadmin — Phase 7 token
+# @name signinSuperAdmin7
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "superadmin",
+  "password": "Admin@1234"
+}
+
+###
+
+### [T57] Sign In as applicant1 — Phase 7 token
+# @name signinApplicant7
+POST {{baseUrl}}/auth/signin
+Content-Type: application/json
+
+{
+  "user_id": "applicant1",
+  "password": "Test@1234"
+}
+
+###
+
+# ── S31: File Download ────────────────────────────────────────────────────────
+
+### [T58] Download file — authenticated ✅ 200 with file bytes or 404 if no uploads yet
+# Replace FILE_ID with a real file ID from an application's documents JSON
+GET {{baseUrl}}/files/FILE_ID_HERE
+Authorization: Bearer {{signinApplicant7.response.body.data.access_token}}
+
+###
+
+### [T59] Download file — unauthenticated ✅ should FAIL 401
+GET {{baseUrl}}/files/FILE_ID_HERE
+
+###
+
+# ── S32: PDF Generation ───────────────────────────────────────────────────────
+
+### [T60] Application PDF — superadmin download ✅ returns PDF bytes
+# Replace APPLICATION_ID with a real application ID
+GET {{baseUrl}}/reports/application-pdf/APPLICATION_ID_HERE
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+### [T61] Application PDF — unauthenticated ✅ should FAIL 401
+GET {{baseUrl}}/reports/application-pdf/APPLICATION_ID_HERE
+
+###
+
+### [T62] Ruling PDF — for approved application ✅ returns PDF bytes or 404 if no ruling
+# Replace APPLICATION_ID with an approved application's ID
+GET {{baseUrl}}/reports/ruling-pdf/APPLICATION_ID_HERE
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+# ── S33: Reports Summary ──────────────────────────────────────────────────────
+
+### [T63] Reports summary — all data (no date filter) ✅ 200 with stats
+GET {{baseUrl}}/reports/summary
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+### [T64] Reports summary — with date filter ✅ filtered results
+GET {{baseUrl}}/reports/summary?from=2026-01-01&to=2026-12-31
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+### [T65] Reports summary — applicant access ✅ should FAIL 403
+GET {{baseUrl}}/reports/summary
+Authorization: Bearer {{signinApplicant7.response.body.data.access_token}}
+
+###
+
+# ── S34: Notifications ────────────────────────────────────────────────────────
+
+### [T66] Get notifications list ✅ 200 with array
+GET {{baseUrl}}/users/notifications?limit=10
+Authorization: Bearer {{signinApplicant7.response.body.data.access_token}}
+
+###
+
+### [T67] Mark all notifications read ✅ 200
+POST {{baseUrl}}/users/notifications/read-all
+Authorization: Bearer {{signinApplicant7.response.body.data.access_token}}
+
+###
+
+# ── S30: Email Templates (Super Admin only) ───────────────────────────────────
+
+### [T68] List email templates ✅ 200 with array of templates
+GET {{baseUrl}}/admin/email-templates
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+### [T69] Get single template ✅ 200 with template detail + bodyHtml
+GET {{baseUrl}}/admin/email-templates/application_submitted
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+###
+
+### [T70] Update template ✅ 200 — saves new subject + bodyHtml
+PUT {{baseUrl}}/admin/email-templates/application_submitted
+Content-Type: application/json
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}
+
+{
+  "subject": "Application {{no}} Submitted Successfully",
+  "bodyHtml": "<p>Dear {{name}},</p><p>Your application <strong>{{no}}</strong> has been submitted and is currently under review.</p><p>You will be notified of any updates.</p><p>Thank you,<br/>ARDS Team</p>"
+}
+
+###
+
+### [T71] Update template — non super-admin ✅ should FAIL 403
+PUT {{baseUrl}}/admin/email-templates/application_submitted
+Content-Type: application/json
+Authorization: Bearer {{signinApplicant7.response.body.data.access_token}}
+
+{
+  "subject": "Hacked subject"
+}
+
+###
+
+### [T72] Get template — invalid key ✅ should FAIL 404
+GET {{baseUrl}}/admin/email-templates/nonexistent_key
+Authorization: Bearer {{signinSuperAdmin7.response.body.data.access_token}}

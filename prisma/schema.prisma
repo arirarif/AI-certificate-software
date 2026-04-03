@@ -1,0 +1,397 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── 1. ROLE ──────────────────────────────────────────────────────────────────
+
+model Role {
+  id         String  @id @default(uuid()) @map("oid")
+  code       String  @unique @db.VarChar(50)
+  name       String  @db.VarChar(128)
+  menuAccess Json?   @map("menu_access")
+  status     String  @default("Active") @db.VarChar(50)
+
+  logins     Login[]
+
+  @@map("role")
+}
+
+// ── 2. LOGIN ─────────────────────────────────────────────────────────────────
+
+model Login {
+  id        String    @id @default(uuid()) @map("oid")
+  userId    String    @unique @map("user_id") @db.VarChar(128)
+  password  String    @db.VarChar(256)
+  status    String    @default("active") @db.VarChar(50)
+  roleId    String    @map("role_oid")
+  createdOn DateTime  @default(now()) @map("created_on")
+  createdBy String?   @map("created_by") @db.VarChar(128)
+  editedOn  DateTime? @map("edited_on")
+  editedBy  String?   @map("edited_by") @db.VarChar(128)
+
+  role          Role          @relation(fields: [roleId], references: [id])
+  registration  Registration?
+  loginLogs     LoginLog[]
+  otps          Otp[]
+  notifications Notification[]
+
+  @@map("login")
+}
+
+// ── 3. REGISTRATION ──────────────────────────────────────────────────────────
+
+model Registration {
+  id            String    @id @default(uuid()) @map("oid")
+  loginId       String    @unique @map("login_oid")
+  name          String    @db.VarChar(256)
+  email         String    @db.VarChar(256)
+  mobileNumber  String?   @map("mobile_number") @db.VarChar(50)
+  designation   String?   @db.VarChar(128)
+  officeId      String?   @map("office_oid")
+  applicantType String?   @map("applicant_type") @db.VarChar(50)
+  bin           String?   @db.VarChar(128)
+  identNo       String?   @map("ident_no") @db.VarChar(128)
+  photoPath     String?   @map("photo_path") @db.VarChar(512)
+  status        String    @default("active") @db.VarChar(50)
+  createdOn     DateTime  @default(now()) @map("created_on")
+  createdBy     String?   @map("created_by") @db.VarChar(128)
+  editedOn      DateTime? @map("edited_on")
+  editedBy      String?   @map("edited_by") @db.VarChar(128)
+
+  login         Login     @relation(fields: [loginId], references: [id])
+  office        Office?   @relation(fields: [officeId], references: [id])
+
+  @@map("registration")
+}
+
+// ── 4. LOGIN_LOG ─────────────────────────────────────────────────────────────
+
+model LoginLog {
+  id           String    @id @default(uuid()) @map("oid")
+  loginId      String    @map("login_oid")
+  accessToken  String?   @map("access_token") @db.Text
+  refreshToken String?   @map("refresh_token") @db.Text
+  status       String    @db.VarChar(50)
+  signinTime   DateTime? @default(now()) @map("signin_time")
+  signoutTime  DateTime? @map("signout_time")
+
+  login        Login     @relation(fields: [loginId], references: [id])
+
+  @@map("login_log")
+}
+
+// ── 5. OTP ───────────────────────────────────────────────────────────────────
+
+model Otp {
+  id        String    @id @default(uuid()) @map("oid")
+  loginId   String?   @map("login_oid")
+  email     String    @db.VarChar(256)
+  code      String    @db.VarChar(10)
+  type      String    @db.VarChar(50)
+  status    String    @default("active") @db.VarChar(50)
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at")
+  createdOn DateTime  @default(now()) @map("created_on")
+
+  login     Login?    @relation(fields: [loginId], references: [id])
+
+  @@map("otp")
+}
+
+// ── 6. OFFICE ────────────────────────────────────────────────────────────────
+
+model Office {
+  id           String    @id @default(uuid()) @map("oid")
+  name         String    @db.VarChar(256)
+  code         String?   @unique @db.VarChar(50)
+  type         String?   @db.VarChar(50)
+  emailAddress String?   @map("email_address") @db.VarChar(256)
+  parentId     String?   @map("parent_oid")
+  status       String    @default("Active") @db.VarChar(50)
+  createdOn    DateTime  @default(now()) @map("created_on")
+  createdBy    String?   @map("created_by") @db.VarChar(128)
+
+  parent        Office?        @relation("OfficeHierarchy", fields: [parentId], references: [id])
+  children      Office[]       @relation("OfficeHierarchy")
+  registrations Registration[]
+  applications  Application[]
+
+  @@map("office")
+}
+
+// ── 7. CALENDAR_YEAR ─────────────────────────────────────────────────────────
+
+model CalendarYear {
+  id          String     @id @default(uuid()) @map("oid")
+  year        Int        @unique
+  weekendDays Json       @map("weekend_days")
+  holidays    Json       @default("[]")
+  createdOn   DateTime   @default(now()) @map("created_on")
+  createdBy   String?    @map("created_by") @db.VarChar(128)
+
+  calendarDays Calendar[]
+
+  @@map("calendar_year")
+}
+
+// ── 8. CALENDAR ──────────────────────────────────────────────────────────────
+
+model Calendar {
+  id             String       @id @default(uuid()) @map("oid")
+  calendarYearId String       @map("calendar_year_oid")
+  date           DateTime     @db.Date
+  isHoliday      Boolean      @default(false) @map("is_holiday")
+  holidayName    String?      @map("holiday_name") @db.VarChar(256)
+  isWeekend      Boolean      @default(false) @map("is_weekend")
+  isWorkingDay   Boolean      @default(true) @map("is_working_day")
+
+  calendarYear   CalendarYear @relation(fields: [calendarYearId], references: [id])
+
+  @@unique([calendarYearId, date])
+  @@map("calendar")
+}
+
+// ── 9. APPLICATION ───────────────────────────────────────────────────────────
+
+model Application {
+  id                              String    @id @default(uuid()) @map("oid")
+  referenceNo                     String?   @unique @map("reference_no") @db.VarChar(128)
+  category                        String?   @default("General") @db.VarChar(128)
+  applicantType                   String?   @map("applicant_type") @db.VarChar(50)
+  firmCompanyPersonAddress        String?   @map("firm_company_person_address") @db.Text
+  contactPersonName               String?   @map("contact_person_name") @db.VarChar(128)
+  designation                     String?   @db.VarChar(128)
+  mobile                          String?   @db.VarChar(50)
+  telephone                       String?   @db.VarChar(50)
+  faxNo                           String?   @map("fax_no") @db.VarChar(50)
+  bin                             String?   @db.VarChar(128)
+  identNo                         String?   @map("ident_no") @db.VarChar(128)
+  companyName                     String?   @map("company_name") @db.VarChar(256)
+  productName                     String?   @map("product_name") @db.VarChar(256)
+  productBrandModelNo             String?   @map("product_brand_model_no") @db.VarChar(128)
+  productCountryOfOrigin          String?   @map("product_country_of_origin") @db.VarChar(128)
+  productArtPartNo                String?   @map("product_art_part_no") @db.VarChar(128)
+  productManufacturer             String?   @map("product_manufacturer") @db.VarChar(256)
+  productUsage                    String?   @map("product_usage") @db.Text
+  productForm                     String?   @map("product_form") @db.Text
+  productComposition              String?   @map("product_composition") @db.Text
+  productTechnicalCharacteristics String?   @map("product_technical_characteristics") @db.Text
+  productPackagingDetails         String?   @map("product_packaging_details") @db.Text
+  hsCode                          String?   @map("hs_code") @db.VarChar(128)
+  hsCodeProposedByApplicant       String?   @map("hs_code_proposed_by_applicant") @db.VarChar(128)
+  customsStation                  String?   @map("customs_station") @db.VarChar(256)
+  importExport                    String?   @map("import_export") @db.VarChar(50)
+  documents                       Json?     @default("[]")
+  additionalDocuments             Json?     @default("[]") @map("additional_documents")
+  reviewDocuments                 Json?     @default("[]") @map("review_documents")
+  status                          String    @default("Draft") @db.VarChar(128)
+  submittedOn                     DateTime? @map("submitted_on")
+  submittedBy                     String?   @map("submitted_by") @db.VarChar(128)
+  addDocRequiredOn                DateTime? @map("add_doc_required_on")
+  addDocRequiredBy                String?   @map("add_doc_required_by") @db.VarChar(128)
+  addDocRemarks                   String?   @map("add_doc_remarks") @db.Text
+  reSubmittedOn                   DateTime? @map("re_submitted_on")
+  acceptedOn                      DateTime? @map("accepted_on")
+  acceptedBy                      String?   @map("accepted_by") @db.VarChar(128)
+  primaryReviewLastDate           DateTime? @map("primary_review_last_date")
+  ardsUnitDecisionLastDate        DateTime? @map("ards_unit_decision_last_date")
+  sentForApprovalOn               DateTime? @map("sent_for_approval_on")
+  sentForApprovalBy               String?   @map("sent_for_approval_by") @db.VarChar(128)
+  addlDocRequiredOn               DateTime? @map("addl_doc_required_on")
+  addlDocRequiredBy               String?   @map("addl_doc_required_by") @db.VarChar(128)
+  addlDocRemarks                  String?   @map("addl_doc_remarks") @db.Text
+  addlDocSubmittedOn              DateTime? @map("addl_doc_submitted_on")
+  hearingRequiredOn               DateTime? @map("hearing_required_on")
+  hearingRequiredBy               String?   @map("hearing_required_by") @db.VarChar(128)
+  hearingCompletedOn              DateTime? @map("hearing_completed_on")
+  hearingCompletedBy              String?   @map("hearing_completed_by") @db.VarChar(128)
+  approvedOn                      DateTime? @map("approved_on")
+  approvedBy                      String?   @map("approved_by") @db.VarChar(128)
+  rulingNo                        String?   @map("ruling_no") @db.VarChar(128)
+  rulingIssuedOn                  DateTime? @map("ruling_issued_on")
+  rulingDecisionNotifiedOn        DateTime? @map("ruling_decision_notified_on")
+  rulingDecisionInformedLastDate  DateTime? @map("ruling_decision_informed_last_date")
+  reviewSubmissionLastDate        DateTime? @map("review_submission_last_date")
+  advRulingExpiredDate            DateTime? @map("adv_ruling_expired_date")
+  rejectedOn                      DateTime? @map("rejected_on")
+  rejectedBy                      String?   @map("rejected_by") @db.VarChar(128)
+  rejectionCause                  Json?     @map("rejection_cause")
+  reviewSubmittedOn               DateTime? @map("review_submitted_on")
+  reviewCause                     Json?     @map("review_cause")
+  reviewDocRequiredOn             DateTime? @map("review_doc_required_on")
+  reviewDocRequiredBy             String?   @map("review_doc_required_by") @db.VarChar(128)
+  reviewDocRemarks                Json?     @map("review_doc_remarks")
+  reviewDocSubmittedOn            DateTime? @map("review_doc_submitted_on")
+  reviewDecisionOn                DateTime? @map("review_decision_on")
+  reviewDecisionBy                String?   @map("review_decision_by") @db.VarChar(128)
+  reviewRejectionCause            Json?     @map("review_rejection_cause")
+  withdrawnOn                     DateTime? @map("appli_withdraw_on")
+  withdrawalReason                Json?     @map("appli_withdrawal_reason")
+  loginId                         String?   @map("login_oid")
+  registrationId                  String?   @map("registration_oid")
+  officeId                        String?   @map("office_oid")
+  createdOn                       DateTime  @default(now()) @map("created_on")
+  createdBy                       String?   @map("created_by") @db.VarChar(128)
+  editedOn                        DateTime? @map("edited_on")
+  editedBy                        String?   @map("edited_by") @db.VarChar(128)
+
+  office   Office?              @relation(fields: [officeId], references: [id])
+  history  ApplicationHistory[]
+  hearings Hearing[]
+  ruling   Ruling?
+
+  @@map("application")
+}
+
+// ── 10. APPLICATION_HISTORY ──────────────────────────────────────────────────
+
+model ApplicationHistory {
+  id            String      @id @default(uuid()) @map("oid")
+  applicationId String      @map("application_oid")
+  previousData  Json        @map("previous_data")
+  changedOn     DateTime    @default(now()) @map("changed_on")
+  changedBy     String?     @map("changed_by") @db.VarChar(128)
+  changeType    String?     @map("change_type") @db.VarChar(128)
+
+  application   Application @relation(fields: [applicationId], references: [id])
+
+  @@map("application_history")
+}
+
+// ── 11. HEARING ──────────────────────────────────────────────────────────────
+
+model Hearing {
+  id              String      @id @default(uuid()) @map("oid")
+  applicationId   String      @map("application_oid")
+  scheduledDate   DateTime?   @map("scheduled_date")
+  venue           String?     @db.VarChar(256)
+  note            String?     @db.Text
+  emailRecipients Json?       @map("email_recipients")
+  emailSubject    String?     @map("email_subject") @db.VarChar(256)
+  emailBody       String?     @map("email_body") @db.Text
+  status          String      @default("Active") @db.VarChar(50)
+  createdOn       DateTime    @default(now()) @map("created_on")
+  createdBy       String?     @map("created_by") @db.VarChar(128)
+  editedOn        DateTime?   @map("edited_on")
+  editedBy        String?     @map("edited_by") @db.VarChar(128)
+
+  application     Application @relation(fields: [applicationId], references: [id])
+
+  @@map("hearing")
+}
+
+// ── 12. RULING ───────────────────────────────────────────────────────────────
+
+model Ruling {
+  id            String      @id @default(uuid()) @map("oid")
+  applicationId String      @unique @map("application_oid")
+  rulingNo      String      @unique @map("ruling_no") @db.VarChar(128)
+  decisionText  String?     @map("decision_text") @db.Text
+  hsCode        String?     @map("hs_code") @db.VarChar(128)
+  conditions    String?     @db.Text
+  decisionDate  DateTime?   @map("decision_date")
+  issuedBy      String?     @map("issued_by") @db.VarChar(128)
+  documents     Json?       @default("[]")
+  status        String      @default("active") @db.VarChar(50)
+  createdOn     DateTime    @default(now()) @map("created_on")
+  createdBy     String?     @map("created_by") @db.VarChar(128)
+  editedOn      DateTime?   @map("edited_on")
+  editedBy      String?     @map("edited_by") @db.VarChar(128)
+
+  application   Application @relation(fields: [applicationId], references: [id])
+
+  @@map("ruling")
+}
+
+// ── 13. NOTIFICATION ─────────────────────────────────────────────────────────
+
+model Notification {
+  id            String    @id @default(uuid()) @map("oid")
+  loginId       String    @map("login_oid")
+  title         String    @db.VarChar(256)
+  message       String    @db.Text
+  referenceId   String?   @map("reference_id") @db.VarChar(128)
+  referenceName String?   @map("reference_name") @db.VarChar(128)
+  isMarked      String    @default("No") @map("is_marked") @db.VarChar(10)
+  markedOn      DateTime? @map("marked_on")
+  createdOn     DateTime  @default(now()) @map("created_on")
+
+  login         Login     @relation(fields: [loginId], references: [id])
+
+  @@map("notification")
+}
+
+// ── 14. MESSAGE_TEMPLATE ─────────────────────────────────────────────────────
+
+model MessageTemplate {
+  id        String    @id @default(uuid()) @map("oid")
+  key       String    @unique @db.VarChar(128)
+  subject   String    @db.VarChar(256)
+  bodyHtml  String    @map("body_html") @db.Text
+  type      String    @default("email") @db.VarChar(50)
+  status    String    @default("active") @db.VarChar(50)
+  createdOn DateTime  @default(now()) @map("created_on")
+  createdBy String?   @map("created_by") @db.VarChar(128)
+  editedOn  DateTime? @map("edited_on")
+  editedBy  String?   @map("edited_by") @db.VarChar(128)
+
+  @@map("message_template")
+}
+
+// ── 15. META_PROPERTY ────────────────────────────────────────────────────────
+
+model MetaProperty {
+  id          String    @id @default(uuid()) @map("oid")
+  key         String    @unique @db.VarChar(128)
+  value       Json
+  description String?   @db.VarChar(256)
+  createdOn   DateTime  @default(now()) @map("created_on")
+  editedOn    DateTime? @map("edited_on")
+
+  @@map("meta_property")
+}
+
+// ── 16. EMAIL_LOG ────────────────────────────────────────────────────────────
+
+model EmailLog {
+  id          String    @id @default(uuid()) @map("oid")
+  toAddress   String    @map("to_address") @db.VarChar(512)
+  subject     String    @db.VarChar(256)
+  status      String    @db.VarChar(50)
+  error       String?   @db.Text
+  referenceId String?   @map("reference_id") @db.VarChar(128)
+  sentOn      DateTime  @default(now()) @map("sent_on")
+
+  @@map("email_log")
+}
+
+// ── 17. ACTIVITY_LOG ─────────────────────────────────────────────────────────
+
+model ActivityLog {
+  id            String    @id @default(uuid()) @map("oid")
+  description   String    @db.Text
+  referenceId   String    @map("reference_id") @db.VarChar(128)
+  referenceName String    @map("reference_name") @db.VarChar(128)
+  createdOn     DateTime  @default(now()) @map("created_on")
+  createdBy     String?   @map("created_by") @db.VarChar(128)
+
+  @@map("activity_log")
+}
+
+// ── 18. FILE_SEQUENCE ────────────────────────────────────────────────────────
+
+model FileSequence {
+  id       String @id @default(uuid()) @map("oid")
+  year     Int
+  sequence Int    @default(0)
+
+  @@unique([year])
+  @@map("file_sequence")
+}

@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: arir-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: arir_user
+      POSTGRES_PASSWORD: arir_pass
+      POSTGRES_DB: arir_development
+    ports:
+      - "5432:5432"
+    volumes:
+      - arir_db_data:/var/lib/postgresql/data
+
+volumes:
+  arir_db_data:
